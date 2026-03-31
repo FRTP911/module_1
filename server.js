@@ -9,6 +9,7 @@ const config = require("./config.json");
 const app = express();
 const upload = multer({ storage: multer.memoryStorage() });
 
+
 // Створення папки для логів
 if (!fs.existsSync("logs")) fs.mkdirSync("logs");
 
@@ -41,17 +42,34 @@ function cleanText(text) {
     .toLowerCase()
     .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g, "")
     .split(/\s+/)
-    .filter(word => word.length > 3 && !stopWords.includes(word))
+    .filter(w => w.length > 3 && !stopWords.includes(w))
     .join(" ");
 }
 
+// --- ПОШУК СХОЖИХ РЕЧЕНЬ ---
 async function getText(file) {
   const ext = file.originalname.split(".").pop().toLowerCase();
+
   if (ext === "docx") {
     const res = await mammoth.extractRawText({ buffer: file.buffer });
-    return res.value;
+
+    console.log("MAMMOTH DEBUG:", res.messages);
+
+    return res.value || "";
   }
+
   return file.buffer.toString("utf8");
+}
+
+// Валідація
+function validateText(text, filename) {
+  if (!text || text.trim().length === 0) {
+    throw new Error(`Файл "${filename}" порожній`);
+  }
+
+  if (text.replace(/\s+/g, "").length < 20) {
+    throw new Error(`Файл "${filename}" містить замало тексту`);
+  }
 }
 
 // --- ПОШУК СХОЖИХ РЕЧЕНЬ ---
@@ -87,10 +105,7 @@ function findMatches(textA, textB) {
 function cosineSim(vecA, vecB) {
   let dot = 0, mA = 0, mB = 0;
 
-  const terms = new Set([
-    ...Object.keys(vecA),
-    ...Object.keys(vecB)
-  ]);
+  const terms = new Set([...Object.keys(vecA), ...Object.keys(vecB)]);
 
   terms.forEach(t => {
     const a = vecA[t] || 0;
@@ -111,24 +126,29 @@ app.post(
     { name: "source", maxCount: 1 },
   ]),
   async (req, res) => {
+
     const startTime = process.hrtime();
 
     try {
-      if (!req.files.original || !req.files.source) {
-        return res.status(400).json({ error: "Завантажте обидва файли." });
+      if (!req.files?.original || !req.files?.source) {
+        return res.status(400).json({ error: "Завантажте обидва файли" });
       }
-
-      const decodeName = name =>
-        Buffer.from(name, "latin1").toString("utf8");
 
       const fileA = req.files.original[0];
       const fileB = req.files.source[0];
 
-      const nameA = decodeName(fileA.originalname);
-      const nameB = decodeName(fileB.originalname);
+      
+      const nameA = Buffer.from(fileA.originalname, "latin1").toString("utf8");
+      const nameB = Buffer.from(fileB.originalname, "latin1").toString("utf8");
 
-      const rawTextA = await getText(fileA);
-      const rawTextB = await getText(fileB);
+      let rawTextA = await getText(fileA);
+      let rawTextB = await getText(fileB);
+
+      console.log("TEXT A LENGTH:", rawTextA.length);
+      console.log("TEXT B LENGTH:", rawTextB.length);
+
+      validateText(rawTextA, nameA);
+      validateText(rawTextB, nameB);
 
       const cleanedA = cleanText(rawTextA);
       const cleanedB = cleanText(rawTextB);
@@ -147,39 +167,33 @@ app.post(
 
       let score = cosineSim(getVec(0), getVec(1)) * 100;
 
-      // --- ПОРІГ З CONFIG ---
       if (score < config.threshold * 100) score = 0;
 
       const finalScore = score.toFixed(2);
       const matches = findMatches(rawTextA, rawTextB);
 
       const diff = process.hrtime(startTime);
-      const duration = (
-        diff[0] * 1000 +
-        diff[1] / 1000000
-      ).toFixed(2);
+      const duration = (diff[0] * 1000 + diff[1] / 1e6).toFixed(2);
 
-      let report = `ЗВІТ ПРО ПЕРЕВІРКУ ПОДІБНОСТІ\n`;
+      let report = `ЗВІТ ПРО ПЕРЕВІРКУ\n`;
       report += `----------------------------------\n`;
       report += `Дата: ${new Date().toLocaleString("uk-UA")}\n`;
-      report += `Оригінал: ${nameA}\n`;
-      report += `Джерело: ${nameB}\n`;
+      report += `Файл A: ${nameA}\n`;
+      report += `Файл B: ${nameB}\n`;
       report += `Результат: ${finalScore}%\n`;
-      report += `Час аналізу: ${duration} ms\n`;
+      report += `Час: ${duration} ms\n`;
       report += `----------------------------------\n\n`;
 
       if (matches.length > 0) {
-        report += `ЗНАЙДЕНІ ОДНАКОВІ ФРАГМЕНТИ (${matches.length}):\n`;
+        report += `Збіги:\n`;
         matches.forEach((m, i) => {
           report += `${i + 1}. "${m}"\n\n`;
         });
       } else {
-        report += `Дослівних збігів не знайдено.\n`;
+        report += `Збігів не знайдено.\n`;
       }
 
-      logger.info(
-        `Аналіз: ${nameA} vs ${nameB} -> ${finalScore}%`
-      );
+      logger.info(`Аналіз: ${finalScore}%`);
 
       res.json({
         score: finalScore,
@@ -189,9 +203,10 @@ app.post(
       });
 
     } catch (err) {
-      logger.error(`Помилка: ${err.message}`);
-      res.status(500).json({
-        error: "Помилка при обробці документів.",
+      logger.error(err.message);
+
+      res.status(400).json({
+        error: err.message || "Помилка при обробці документів"
       });
     }
   }
@@ -200,3 +215,4 @@ app.post(
 app.listen(3000, () =>
   logger.info("Сервер запущено: http://localhost:3000")
 );
+

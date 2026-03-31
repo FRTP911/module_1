@@ -6,11 +6,40 @@ let currentReport = "";
 function updateSlot(input, slotId, infoId) {
     const name = input.files[0]?.name || "Файл не обрано";
     document.getElementById(infoId).textContent = name;
-    if(input.files[0]) {
+
+    if (input.files[0]) {
         const slot = document.getElementById(slotId);
         slot.style.borderColor = "#10b981";
         slot.querySelector('.icon').style.color = "#10b981";
     }
+}
+
+// 🔥 НОВЕ: валідація файлу (для ЛР)
+function validateFile(file) {
+    if (!file) {
+        return { valid: false, message: "Файл порожній. Завантажте файл з текстом" };
+    }
+
+    return { valid: true };
+}
+
+// 🔥 НОВЕ: мінімальна перевірка тексту (імітація “Hi” кейсу)
+function validateTextContent(text) {
+    if (!text || text.trim().length === 0) {
+        return {
+            valid: false,
+            message: "Файл порожній. Завантажте файл з текстом"
+        };
+    }
+
+    if (text.trim().length < 5) {
+        return {
+            valid: false,
+            message: "Файл містить замало символів для аналізу"
+        };
+    }
+
+    return { valid: true };
 }
 
 fileA.onchange = () => updateSlot(fileA, 'slotA', 'infoA');
@@ -22,8 +51,17 @@ async function startProcess() {
     const scoreVal = document.getElementById('scoreVal');
     const meter = document.getElementById('meterFill');
 
-    if (!fileA.files[0] || !fileB.files[0]) {
-        status.innerHTML = "<span class='error'>⚠️ Виберіть обидва файли!</span>";
+    // 📌 перевірка файлів
+    const vA = validateFile(fileA.files[0]);
+    const vB = validateFile(fileB.files[0]);
+
+    if (!vA.valid) {
+        status.innerHTML = `<span class='error'>⚠️ ${vA.message}</span>`;
+        return;
+    }
+
+    if (!vB.valid) {
+        status.innerHTML = `<span class='error'>⚠️ ${vB.message}</span>`;
         return;
     }
 
@@ -35,20 +73,21 @@ async function startProcess() {
     fd.append('source', fileB.files[0]);
 
     try {
-        const resp = await fetch('/api/compare', { method: 'POST', body: fd });
+        const resp = await fetch('http://localhost:3000/api/compare', { method: 'POST', body: fd });
         const data = await resp.json();
 
         if (resp.ok) {
             status.innerHTML = `✅ Готово за ${data.duration} ms`;
             resDiv.classList.remove('hidden');
             currentReport = data.report;
-            
-            // Анімація відсотків
+
             let start = 0;
             const end = parseFloat(data.score);
+
             const interval = setInterval(() => {
                 start += (end / 100);
-                if(start >= end) {
+
+                if (start >= end) {
                     scoreVal.textContent = end.toFixed(2);
                     clearInterval(interval);
                 } else {
@@ -58,18 +97,20 @@ async function startProcess() {
 
             meter.style.width = data.score + "%";
             meter.style.background = end > 50 ? "#ef4444" : "#4f46e5";
-            
+
             document.getElementById('downloadBtn').onclick = () => {
                 const blob = new Blob([currentReport], { type: 'text/plain' });
                 const url = window.URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `report_${new Date().getTime()}.txt`;
+                a.download = `report_${Date.now()}.txt`;
                 a.click();
             };
+
         } else {
             throw new Error(data.error);
         }
+
     } catch (err) {
         status.innerHTML = `<span class='error'>❌ Помилка: ${err.message}</span>`;
     }
