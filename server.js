@@ -1,0 +1,202 @@
+const express = require("express");
+const multer = require("multer");
+const winston = require("winston");
+const natural = require("natural");
+const mammoth = require("mammoth");
+const fs = require("fs");
+const config = require("./config.json");
+
+const app = express();
+const upload = multer({ storage: multer.memoryStorage() });
+
+// Створення папки для логів
+if (!fs.existsSync("logs")) fs.mkdirSync("logs");
+
+const logger = winston.createLogger({
+  format: winston.format.combine(
+    winston.format.timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
+    winston.format.printf(
+      ({ timestamp, level, message }) =>
+        `${timestamp} [${level.toUpperCase()}]: ${message}`
+    )
+  ),
+  transports: [
+    new winston.transports.File({ filename: "logs/app.log" }),
+    new winston.transports.Console(),
+  ],
+});
+
+app.use(express.static("public"));
+
+// --- ФУНКЦІЯ ОЧИЩЕННЯ ТЕКСТУ ---
+function cleanText(text) {
+  const stopWords = [
+    "завдання", "робота", "лабораторна", "реалізувати", "вимоги",
+    "файл", "текст", "програма", "результат", "опис",
+    "варіант", "виконання", "даних", "обробка",
+    "створити", "наявність", "можливість", "користувача"
+  ];
+
+  return text
+    .toLowerCase()
+    .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g, "")
+    .split(/\s+/)
+    .filter(word => word.length > 3 && !stopWords.includes(word))
+    .join(" ");
+}
+
+async function getText(file) {
+  const ext = file.originalname.split(".").pop().toLowerCase();
+  if (ext === "docx") {
+    const res = await mammoth.extractRawText({ buffer: file.buffer });
+    return res.value;
+  }
+  return file.buffer.toString("utf8");
+}
+
+// --- ПОШУК СХОЖИХ РЕЧЕНЬ ---
+function findMatches(textA, textB) {
+  const sentencesA = textA
+    .split(/[.!?\n]+/)
+    .map(s => s.trim())
+    .filter(s => s.length > config.min_sentence_length);
+
+  const sentencesB = textB
+    .split(/[.!?\n]+/)
+    .map(s => s.trim())
+    .filter(s => s.length > config.min_sentence_length);
+
+  let matches = [];
+
+  sentencesA.forEach(s1 => {
+    if (
+      sentencesB.some(
+        s2 =>
+          s1 === s2 ||
+          natural.JaroWinklerDistance(s1, s2) > config.similarity_sensitivity
+      )
+    ) {
+      matches.push(s1);
+    }
+  });
+
+  return [...new Set(matches)];
+}
+
+// --- КОСИНУСНА ПОДІБНІСТЬ ---
+function cosineSim(vecA, vecB) {
+  let dot = 0, mA = 0, mB = 0;
+
+  const terms = new Set([
+    ...Object.keys(vecA),
+    ...Object.keys(vecB)
+  ]);
+
+  terms.forEach(t => {
+    const a = vecA[t] || 0;
+    const b = vecB[t] || 0;
+    dot += a * b;
+    mA += a ** 2;
+    mB += b ** 2;
+  });
+
+  return mA && mB ? dot / (Math.sqrt(mA) * Math.sqrt(mB)) : 0;
+}
+
+// --- ОСНОВНИЙ API ---
+app.post(
+  "/api/compare",
+  upload.fields([
+    { name: "original", maxCount: 1 },
+    { name: "source", maxCount: 1 },
+  ]),
+  async (req, res) => {
+    const startTime = process.hrtime();
+
+    try {
+      if (!req.files.original || !req.files.source) {
+        return res.status(400).json({ error: "Завантажте обидва файли." });
+      }
+
+      const decodeName = name =>
+        Buffer.from(name, "latin1").toString("utf8");
+
+      const fileA = req.files.original[0];
+      const fileB = req.files.source[0];
+
+      const nameA = decodeName(fileA.originalname);
+      const nameB = decodeName(fileB.originalname);
+
+      const rawTextA = await getText(fileA);
+      const rawTextB = await getText(fileB);
+
+      const cleanedA = cleanText(rawTextA);
+      const cleanedB = cleanText(rawTextB);
+
+      const tfidf = new natural.TfIdf();
+      tfidf.addDocument(cleanedA);
+      tfidf.addDocument(cleanedB);
+
+      const getVec = i => {
+        const v = {};
+        tfidf.listTerms(i).forEach(item => {
+          v[item.term] = item.tfidf;
+        });
+        return v;
+      };
+
+      let score = cosineSim(getVec(0), getVec(1)) * 100;
+
+      // --- ПОРІГ З CONFIG ---
+      if (score < config.threshold * 100) score = 0;
+
+      const finalScore = score.toFixed(2);
+      const matches = findMatches(rawTextA, rawTextB);
+
+      const diff = process.hrtime(startTime);
+      const duration = (
+        diff[0] * 1000 +
+        diff[1] / 1000000
+      ).toFixed(2);
+
+      let report = `ЗВІТ ПРО ПЕРЕВІРКУ ПОДІБНОСТІ\n`;
+      report += `----------------------------------\n`;
+      report += `Дата: ${new Date().toLocaleString("uk-UA")}\n`;
+      report += `Оригінал: ${nameA}\n`;
+      report += `Джерело: ${nameB}\n`;
+      report += `Результат: ${finalScore}%\n`;
+      report += `Час аналізу: ${duration} ms\n`;
+      report += `----------------------------------\n\n`;
+
+      if (matches.length > 0) {
+        report += `ЗНАЙДЕНІ ОДНАКОВІ ФРАГМЕНТИ (${matches.length}):\n`;
+        matches.forEach((m, i) => {
+          report += `${i + 1}. "${m}"\n\n`;
+        });
+      } else {
+        report += `Дослівних збігів не знайдено.\n`;
+      }
+
+      logger.info(
+        `Аналіз: ${nameA} vs ${nameB} -> ${finalScore}%`
+      );
+
+      res.json({
+        score: finalScore,
+        report,
+        duration,
+        success: true,
+      });
+
+    } catch (err) {
+      logger.error(`Помилка: ${err.message}`);
+      res.status(500).json({
+        error: "Помилка при обробці документів.",
+      });
+    }
+  }
+);
+
+app.listen(3000, () =>
+  logger.info("Сервер запущено: http://localhost:3000")
+);

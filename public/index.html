@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Plagiarism Detector PRO</title>
+    <link rel="stylesheet" href="style.css" />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+    />
+  </head>
+  <body>
+    <div class="main-card">
+      <h1><i class="fas fa-shield-halved"></i> Перевірка подібності</h1>
+      <p class="subtitle">Порівняння документів за алгоритмом TF-IDF</p>
+
+      <div class="upload-grid">
+        <div class="file-slot" id="slotA">
+          <div class="icon"><i class="fas fa-file-invoice"></i></div>
+          <label for="fileA" class="custom-loader">Завантажити Оригінал</label>
+          <input type="file" id="fileA" accept=".txt,.docx" hidden />
+          <div class="file-info" id="infoA">Файл не обрано</div>
+        </div>
+
+        <div class="file-slot" id="slotB">
+          <div class="icon"><i class="fas fa-file-signature"></i></div>
+          <label for="fileB" class="custom-loader">Завантажити Джерело</label>
+          <input type="file" id="fileB" accept=".txt,.docx" hidden />
+          <div class="file-info" id="infoB">Файл не обрано</div>
+        </div>
+      </div>
+
+      <button class="btn-go" onclick="startProcess()">
+        <i class="fas fa-play"></i> Запустити аналіз
+      </button>
+
+      <div id="status" class="msg-box"></div>
+
+      <div id="result" class="res-card hidden">
+        <div class="result-header">Результат аналізу</div>
+        <div class="score-display">
+          <span id="scoreVal">0</span><small>%</small>
+        </div>
+        <div class="meter-container">
+          <div id="meterFill"></div>
+        </div>
+        <button class="btn-report" id="downloadBtn">
+          <i class="fas fa-file-download"></i> Завантажити звіт (.txt)
+        </button>
+      </div>
+    </div>
+    <script src="script.js"></script>
+  </body>
+</html>

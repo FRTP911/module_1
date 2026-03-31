@@ -1,0 +1,6 @@
+{
+  "version": "1.2.0",
+  "threshold": 0.15,
+  "min_sentence_length": 30,
+  "similarity_sensitivity": 0.85
+}
