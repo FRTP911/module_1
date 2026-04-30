@@ -1,7 +1,7 @@
 const fileA = document.getElementById('fileA');
 const fileB = document.getElementById('fileB');
 let currentReport = "";
-
+ 
 // Зміна стилю при виборі файлу
 function updateSlot(input, slotId, infoId) {
     const name = input.files[0]?.name || "Файл не обрано";
@@ -14,7 +14,7 @@ function updateSlot(input, slotId, infoId) {
     }
 }
 
-// 🔥 НОВЕ: валідація файлу (для ЛР)
+// Валідація файлу (для ЛР)
 function validateFile(file) {
     if (!file) {
         return { valid: false, message: "Файл порожній. Завантажте файл з текстом" };
@@ -23,7 +23,7 @@ function validateFile(file) {
     return { valid: true };
 }
 
-// 🔥 НОВЕ: мінімальна перевірка тексту (імітація “Hi” кейсу)
+// Мінімальна перевірка тексту (імітація “Hi” кейсу)
 function validateTextContent(text) {
     if (!text || text.trim().length === 0) {
         return {
@@ -51,7 +51,7 @@ async function startProcess() {
     const scoreVal = document.getElementById('scoreVal');
     const meter = document.getElementById('meterFill');
 
-    // 📌 перевірка файлів
+    // Перевірка файлів
     const vA = validateFile(fileA.files[0]);
     const vB = validateFile(fileB.files[0]);
 
