@@ -20,6 +20,7 @@ body {
   min-height: 100vh;
   margin: 0;
 }
+
 .main-card {
   background: var(--card-bg);
   padding: 40px;
@@ -29,11 +30,13 @@ body {
   max-width: 700px;
   text-align: center;
 }
+
 h1 {
   color: var(--text-main);
   font-size: 26px;
   margin: 0;
 }
+
 .subtitle {
   color: var(--text-sub);
   margin-bottom: 35px;
@@ -45,6 +48,7 @@ h1 {
   gap: 20px;
   margin-bottom: 25px;
 }
+
 .file-slot {
   background: #fdfdfd;
   border: 2px solid var(--border);
@@ -55,10 +59,12 @@ h1 {
   flex-direction: column;
   align-items: center;
 }
+
 .file-slot:hover {
   border-color: var(--primary);
   transform: translateY(-3px);
 }
+
 .file-slot .icon {
   font-size: 30px;
   color: var(--primary);
@@ -74,6 +80,7 @@ h1 {
   cursor: pointer;
   font-size: 14px;
 }
+
 .file-info {
   margin-top: 10px;
   font-size: 12px;
@@ -96,6 +103,7 @@ h1 {
   align-items: center;
   gap: 10px;
 }
+
 .btn-go:hover {
   background: #000;
 }
@@ -106,11 +114,13 @@ h1 {
   background: #f1f5f9;
   border-radius: 16px;
 }
+
 .score-display {
   font-size: 50px;
   font-weight: 800;
   color: var(--primary);
 }
+
 .meter-container {
   background: #e2e8f0;
   height: 12px;
@@ -118,6 +128,7 @@ h1 {
   overflow: hidden;
   margin: 20px 0;
 }
+
 #meterFill {
   height: 100%;
   background: var(--primary);
@@ -134,18 +145,34 @@ h1 {
   font-weight: 600;
   cursor: pointer;
   width: 100%;
-  margin-top: 15px;
   display: flex;
   justify-content: center;
   gap: 8px;
   align-items: center;
 }
+
+.docx-btn {
+  background: #2563eb;
+}
+
+.report-buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.report-buttons .btn-report {
+  flex: 1;
+}
+
 .hidden {
   display: none;
 }
+
 .error {
   color: #ef4444;
 }
+
 .success {
   color: var(--success);
 }
