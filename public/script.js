@@ -23,13 +23,6 @@ function updateSlot(input, slotId, infoId) {
 // Валідація файлу
 function validateFile(file) {
 
-    if (!file) {
-        return {
-            valid: false,
-            message: "Файл порожній. Завантажте файл"
-        };
-    }
-
     const allowed = ['pdf', 'docx'];
 
     const ext = file.name.split('.').pop().toLowerCase();
@@ -38,26 +31,6 @@ function validateFile(file) {
         return {
             valid: false,
             message: "Дозволені лише PDF та DOCX"
-        };
-    }
-
-    return { valid: true };
-}
-
-// Мінімальна перевірка тексту
-function validateTextContent(text) {
-
-    if (!text || text.trim().length === 0) {
-        return {
-            valid: false,
-            message: "Файл порожній"
-        };
-    }
-
-    if (text.trim().length < 5) {
-        return {
-            valid: false,
-            message: "Замало тексту для аналізу"
         };
     }
 
@@ -78,7 +51,16 @@ async function startProcess() {
 
     const meter = document.getElementById('meterFill');
 
-    // Перевірка файлів
+    // Перевірка чи завантажено обидва файли
+    if (!fileA.files[0] || !fileB.files[0]) {
+
+        status.innerHTML =
+            "<span class='error'>⚠️ Завантажте два файли</span>";
+
+        return;
+    }
+
+    // Перевірка формату
     const vA = validateFile(fileA.files[0]);
 
     const vB = validateFile(fileB.files[0]);
@@ -116,61 +98,58 @@ async function startProcess() {
 
         const data = await resp.json();
 
-        if (resp.ok) {
-
-            status.innerHTML =
-                `✅ Готово за ${data.duration} ms`;
-
-            resDiv.classList.remove('hidden');
-
-            currentReport = data.report;
-
-            let start = 0;
-
-            const end = parseFloat(data.score);
-
-            const interval = setInterval(() => {
-
-                start += (end / 100);
-
-                if (start >= end) {
-
-                    scoreVal.textContent = end.toFixed(2);
-
-                    clearInterval(interval);
-
-                } else {
-
-                    scoreVal.textContent = start.toFixed(2);
-                }
-
-            }, 15);
-
-            meter.style.width = data.score + "%";
-
-            meter.style.background =
-                end > 50 ? "#ef4444" : "#4f46e5";
-
-            // PDF
-            document.getElementById('downloadPdfBtn').onclick = () => {
-
-                window.open(
-                    `http://localhost:3000/api/report/pdf?data=${encodeURIComponent(currentReport)}`
-                );
-            };
-
-            // DOCX
-            document.getElementById('downloadDocxBtn').onclick = () => {
-
-                window.open(
-                    `http://localhost:3000/api/report/docx?data=${encodeURIComponent(currentReport)}`
-                );
-            };
-
-        } else {
-
+        if (!resp.ok) {
             throw new Error(data.error);
         }
+
+        status.innerHTML =
+            `✅ Готово за ${data.duration} ms`;
+
+        resDiv.classList.remove('hidden');
+
+        currentReport = data.report;
+
+        let start = 0;
+
+        const end = parseFloat(data.score);
+
+        const interval = setInterval(() => {
+
+            start += (end / 100);
+
+            if (start >= end) {
+
+                scoreVal.textContent = end.toFixed(2);
+
+                clearInterval(interval);
+
+            } else {
+
+                scoreVal.textContent = start.toFixed(2);
+            }
+
+        }, 15);
+
+        meter.style.width = data.score + "%";
+
+        meter.style.background =
+            end > 50 ? "#ef4444" : "#4f46e5";
+
+        // PDF
+        document.getElementById('downloadPdfBtn').onclick = () => {
+
+            window.open(
+                `http://localhost:3000/api/report/pdf?data=${encodeURIComponent(currentReport)}`
+            );
+        };
+
+        // DOCX
+        document.getElementById('downloadDocxBtn').onclick = () => {
+
+            window.open(
+                `http://localhost:3000/api/report/docx?data=${encodeURIComponent(currentReport)}`
+            );
+        };
 
     } catch (err) {
 

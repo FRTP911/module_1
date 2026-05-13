@@ -80,35 +80,33 @@ function cleanText(text) {
 
 // Отримання тексту
 async function getText(file) {
-  const ext = file.originalname.split(".").pop().toLowerCase();
+  try {
+    const ext = file.originalname.split(".").pop().toLowerCase();
 
-  // DOCX
-  if (ext === "docx") {
-    const res = await mammoth.extractRawText({
-      buffer: file.buffer,
-    });
+    if (ext === "docx") {
+      const res = await mammoth.extractRawText({
+        buffer: file.buffer,
+      });
 
-    return res.value || "";
+      return res.value || "";
+    }
+
+    if (ext === "pdf") {
+      const data = await pdfParse(file.buffer);
+
+      return data.text || "";
+    }
+
+    throw new Error();
+  } catch {
+    throw new Error("Файл порожній, або містить замало символів");
   }
-
-  // PDF
-  if (ext === "pdf") {
-    const data = await pdfParse(file.buffer);
-
-    return data.text || "";
-  }
-
-  throw new Error("Підтримуються лише PDF та DOCX файли");
 }
 
 // Валідація тексту
-function validateText(text, filename) {
-  if (!text || text.trim().length === 0) {
-    throw new Error(`Файл "${filename}" порожній`);
-  }
-
-  if (text.replace(/\s+/g, "").length < 20) {
-    throw new Error(`Файл "${filename}" містить замало тексту`);
+function validateText(text) {
+  if (!text || text.replace(/\s+/g, "").length < 20) {
+    throw new Error("Файл порожній, або містить замало символів");
   }
 }
 
@@ -124,14 +122,15 @@ function findMatches(textA, textB) {
     .map((s) => s.trim())
     .filter((s) => s.length > config.min_sentence_length);
 
-  let matches = [];
+  const matches = [];
 
   sentencesA.forEach((s1) => {
     if (
       sentencesB.some(
         (s2) =>
           s1 === s2 ||
-          natural.JaroWinklerDistance(s1, s2) > config.similarity_sensitivity,
+          natural.JaroWinklerDistance(s1, s2) >
+            config.similarity_sensitivity,
       )
     ) {
       matches.push(s1);
@@ -144,26 +143,27 @@ function findMatches(textA, textB) {
 // Косинусна подібність
 function cosineSim(vecA, vecB) {
   let dot = 0;
-
   let mA = 0;
-
   let mB = 0;
 
-  const terms = new Set([...Object.keys(vecA), ...Object.keys(vecB)]);
+  const terms = new Set([
+    ...Object.keys(vecA),
+    ...Object.keys(vecB),
+  ]);
 
   terms.forEach((t) => {
     const a = vecA[t] || 0;
-
     const b = vecB[t] || 0;
 
     dot += a * b;
 
     mA += a ** 2;
-
     mB += b ** 2;
   });
 
-  return mA && mB ? dot / (Math.sqrt(mA) * Math.sqrt(mB)) : 0;
+  return mA && mB
+    ? dot / (Math.sqrt(mA) * Math.sqrt(mB))
+    : 0;
 }
 
 // API аналізу
@@ -181,47 +181,46 @@ app.post(
     try {
       if (!req.files?.original || !req.files?.source) {
         return res.status(400).json({
-          error: "Завантажте обидва файли",
+          error: "Завантажте два файли",
         });
       }
 
       const fileA = req.files.original[0];
-
       const fileB = req.files.source[0];
 
-      const nameA = Buffer.from(fileA.originalname, "latin1").toString("utf8");
+      const nameA = Buffer.from(
+        fileA.originalname,
+        "latin1",
+      ).toString("utf8");
 
-      const nameB = Buffer.from(fileB.originalname, "latin1").toString("utf8");
+      const nameB = Buffer.from(
+        fileB.originalname,
+        "latin1",
+      ).toString("utf8");
 
-      let rawTextA = await getText(fileA);
+      const rawTextA = await getText(fileA);
+      const rawTextB = await getText(fileB);
 
-      let rawTextB = await getText(fileB);
-
-      validateText(rawTextA, nameA);
-
-      validateText(rawTextB, nameB);
-
-      const cleanedA = cleanText(rawTextA);
-
-      const cleanedB = cleanText(rawTextB);
+      validateText(rawTextA);
+      validateText(rawTextB);
 
       const tfidf = new natural.TfIdf();
 
-      tfidf.addDocument(cleanedA);
-
-      tfidf.addDocument(cleanedB);
+      tfidf.addDocument(cleanText(rawTextA));
+      tfidf.addDocument(cleanText(rawTextB));
 
       const getVec = (i) => {
-        const v = {};
+        const vec = {};
 
         tfidf.listTerms(i).forEach((item) => {
-          v[item.term] = item.tfidf;
+          vec[item.term] = item.tfidf;
         });
 
-        return v;
+        return vec;
       };
 
-      let score = cosineSim(getVec(0), getVec(1)) * 100;
+      let score =
+        cosineSim(getVec(0), getVec(1)) * 100;
 
       if (score < config.threshold * 100) {
         score = 0;
@@ -233,25 +232,21 @@ app.post(
 
       const diff = process.hrtime(startTime);
 
-      const duration = (diff[0] * 1000 + diff[1] / 1e6).toFixed(2);
+      const duration = (
+        diff[0] * 1000 +
+        diff[1] / 1e6
+      ).toFixed(2);
 
       let report = `ЗВІТ ПРО ПЕРЕВІРКУ\n`;
-
       report += `----------------------------------\n`;
-
       report += `Дата: ${new Date().toLocaleString("uk-UA")}\n`;
-
       report += `Файл A: ${nameA}\n`;
-
       report += `Файл B: ${nameB}\n`;
-
       report += `Результат: ${finalScore}%\n`;
-
       report += `Час: ${duration} ms\n`;
-
       report += `----------------------------------\n\n`;
 
-      if (matches.length > 0) {
+      if (matches.length) {
         report += `Збіги:\n`;
 
         matches.forEach((m, i) => {
@@ -273,7 +268,9 @@ app.post(
       logger.error(err.message);
 
       res.status(400).json({
-        error: err.message || "Помилка при обробці документів",
+        error:
+          err.message ||
+          "Файл порожній, або містить замало символів",
       });
     }
   },
@@ -290,20 +287,24 @@ app.get("/api/report/pdf", async (req, res) => {
 
     res.setHeader("Content-Type", "application/pdf");
 
-    res.setHeader("Content-Disposition", "attachment; filename=report.pdf");
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=report.pdf",
+    );
 
     doc.pipe(res);
 
-    doc.font("./fonts/NotoSans-Regular.ttf").fontSize(14).text(text, {
-      align: "left",
-    });
+    doc
+      .font("./fonts/NotoSans-Regular.ttf")
+      .fontSize(14)
+      .text(text, {
+        align: "left",
+      });
 
     doc.end();
-  } catch (err) {
-    console.error(err);
-
+  } catch {
     res.status(500).json({
-      error: "Помилка створення PDF",
+      error: "Файл порожній, або містить замало символів",
     });
   }
 });
@@ -316,8 +317,6 @@ app.get("/api/report/docx", async (req, res) => {
     const doc = new Document({
       sections: [
         {
-          properties: {},
-
           children: [
             new Paragraph({
               children: [new TextRun(text)],
@@ -334,12 +333,15 @@ app.get("/api/report/docx", async (req, res) => {
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     );
 
-    res.setHeader("Content-Disposition", "attachment; filename=report.docx");
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=report.docx",
+    );
 
     res.send(buffer);
-  } catch (err) {
+  } catch {
     res.status(500).json({
-      error: "Помилка створення DOCX",
+      error: "Файл порожній, або містить замало символів",
     });
   }
 });
